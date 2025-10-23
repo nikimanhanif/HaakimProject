@@ -1,0 +1,211 @@
+"use client";
+
+import Link from "next/link";
+import { useState, useRef } from "react";
+
+const exercises = [
+  { id: "plank", name: "Plank" },
+  { id: "bicep-curl", name: "Barbell Bicep Curl" },
+  { id: "squats", name: "Squats" },
+  { id: "bench-press", name: "Bench Press" },
+  { id: "deadlifts", name: "Deadlifts" },
+];
+
+export default function UploadPage() {
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedExercise, setSelectedExercise] = useState<string>("");
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileSelect = (file: File) => {
+    if (file.type.startsWith('video/')) {
+      setSelectedFile(file);
+    } else {
+      alert('Please select a video file.');
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+      handleFileSelect(files[0]);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(true);
+  };
+
+  const handleDragLeave = () => {
+    setIsDragOver(false);
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      handleFileSelect(files[0]);
+    }
+  };
+
+  const handleUpload = async () => {
+    if (!selectedFile || !selectedExercise) {
+      alert('Please select both a video file and an exercise.');
+      return;
+    }
+
+    setIsUploading(true);
+    // TODO: Implement actual upload to backend
+    console.log('Uploading:', { file: selectedFile, exercise: selectedExercise });
+    
+    // Simulate upload delay
+    setTimeout(() => {
+      setIsUploading(false);
+      alert('Upload successful! (This is a placeholder)');
+    }, 2000);
+  };
+
+  return (
+    <div className="min-h-screen bg-black text-white">
+      {/* Navigation */}
+      <nav className="flex items-center justify-between p-6">
+        <Link
+          href="/"
+          className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors"
+        >
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+          </svg>
+          Back
+        </Link>
+        <div className="text-sm text-zinc-400">
+          <Link href="/" className="hover:text-white transition-colors">Home</Link>
+          {' > '}
+          <span className="text-white">Video Upload</span>
+        </div>
+      </nav>
+
+      <main className="flex flex-col items-center justify-center px-4 py-12">
+        <div className="w-full max-w-2xl">
+          <h1 className="mb-4 text-4xl font-bold text-center text-white">
+            Upload Video
+          </h1>
+          <p className="mb-12 text-xl text-center text-zinc-400">
+            Upload your exercise video for form analysis
+          </p>
+          
+          {/* File Upload Area */}
+          <div className="mb-8">
+            <div
+              className={`relative border-2 border-dashed rounded-lg p-12 text-center transition-colors ${
+                isDragOver
+                  ? 'border-white bg-zinc-900'
+                  : 'border-zinc-800 hover:border-zinc-700'
+              }`}
+              onDrop={handleDrop}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="video/*"
+                onChange={handleFileInputChange}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              />
+              
+              {selectedFile ? (
+                <div className="space-y-4">
+                  {/* Video Preview */}
+                  <div className="relative w-full max-w-md mx-auto">
+                    <video
+                      src={URL.createObjectURL(selectedFile)}
+                      controls
+                      className="w-full h-48 object-cover rounded-lg bg-black border border-zinc-800"
+                    />
+                    <div className="absolute top-2 right-2">
+                      <button
+                        onClick={() => setSelectedFile(null)}
+                        className="bg-red-500 hover:bg-red-600 text-white rounded-full p-2 transition-colors"
+                        title="Remove file"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                  
+                  {/* File Info */}
+                  <div className="text-center">
+                    <p className="text-lg font-semibold text-white">{selectedFile.name}</p>
+                    <p className="text-sm text-zinc-400">
+                      {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="w-16 h-16 bg-zinc-800 rounded-full flex items-center justify-center mx-auto">
+                    <svg className="w-8 h-8 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-lg font-semibold text-white">Drop your video here</p>
+                    <p className="text-zinc-400">or click to browse</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Exercise Selection */}
+          <div className="mb-8">
+            <label className="block text-lg font-semibold text-white mb-4">
+              Select Exercise
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {exercises.map((exercise) => (
+                <button
+                  key={exercise.id}
+                  onClick={() => setSelectedExercise(exercise.id)}
+                  className={`p-4 rounded-lg text-left transition-all ${
+                    selectedExercise === exercise.id
+                      ? 'bg-white text-black'
+                      : 'bg-zinc-900 border border-zinc-800 text-zinc-300 hover:bg-zinc-800 hover:text-white'
+                  }`}
+                >
+                  {exercise.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Upload Button */}
+          <button
+            onClick={handleUpload}
+            disabled={!selectedFile || !selectedExercise || isUploading}
+            className={`w-full py-4 px-8 rounded-lg font-semibold text-lg transition-all ${
+              selectedFile && selectedExercise && !isUploading
+                ? 'bg-white text-black hover:bg-zinc-200'
+                : 'bg-zinc-900 border border-zinc-800 text-zinc-400 cursor-not-allowed'
+            }`}
+          >
+            {isUploading ? (
+              <div className="flex items-center justify-center gap-3">
+                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-black"></div>
+                Uploading...
+              </div>
+            ) : (
+              'Upload Video'
+            )}
+          </button>
+        </div>
+      </main>
+    </div>
+  );
+}
