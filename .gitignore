@@ -1,0 +1,150 @@
+# Root .gitignore for PosePerfect (Next.js + FastAPI)
+
+# --- Node / Next.js (website/client) ---
+# Build output
+.next/
+out/
+.turbo/
+.next.cache/
+build/
+
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Next/Vercel
+.vercel/
+
+# Local env files
+.env
+.env.*
+*.local
+website/client/.env.local
+website/client/.env.development.local
+website/client/.env.test.local
+website/client/.env.production.local
+
+# Storybook (if added later)
+storybook-static/
+.out
+.storybook-out
+
+# Keep lockfiles tracked
+!package-lock.json
+!website/client/package-lock.json
+
+# --- Python / FastAPI (website/server) ---
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.pdb
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# Build/Dist
+build/
+dist/
+*.egg-info/
+.eggs/
+.coverage
+htmlcov/
+.mypy_cache/
+.pytest_cache/
+.coverage.*
+coverage/
+.nyc_output/
+*.lcov
+*.tsbuildinfo
+next-env.d.ts
+.npm
+.eslintcache
+.stylelintcache
+.rpt2_cache/
+.rts2_cache_cjs/
+.rts2_cache_es/
+.rts2_cache_umd/
+.node_repl_history
+.cache
+.parcel-cache
+.nuxt
+dist
+tmp/
+temp/
+
+# Jupyter notebooks
+.ipynb_checkpoints/
+
+# Server env files
+website/server/.env
+website/server/.env.*
+
+# Models (tracked)
+# Intentionally NOT ignored so small .pkl and YOLO .pt can be versioned
+# website/server/models/*.pkl
+# website/server/yolo_models/*.pt
+
+# Uploads and outputs (generated at runtime)
+website/server/uploads/
+website/server/outputs/
+
+# Logs
+*.log
+logs/
+
+# --- OS / Editors ---
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+Icon?
+
+# VSCode
+.vscode/
+# (uncomment if you want to keep workspace settings tracked)
+# !.vscode/settings.json
+# !.vscode/extensions.json
+
+# JetBrains
+.idea/
+*.iml
+
+# Swap/Temp files
+*~
+*.swp
+*.swo
+.tmp/
+.temp/
+
+# --- Misc ---
+# Local test artifacts
+*.mp4
+*.avi
+*.mov
+*.mkv
+
+# Vercel / Turbo / Sentry
+.vercel
+.turbo
+.sentryclirc
+
+# Keep important project files tracked explicitly
+!website/server/requirements.txt
+!website/server/README.md
+!website/client/README.md

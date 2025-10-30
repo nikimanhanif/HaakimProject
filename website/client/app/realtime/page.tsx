@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 
 const exercises = [
   { id: "plank", name: "Plank" },
-  { id: "bicep-curl", name: "Barbell Bicep Curl" },
+  { id: "barbell_bicep_curl", name: "Barbell Bicep Curl" },
   { id: "squats", name: "Squats" },
-  { id: "bench-press", name: "Bench Press" },
+  { id: "bench_press", name: "Bench Press" },
   { id: "deadlifts", name: "Deadlifts" },
 ];
 

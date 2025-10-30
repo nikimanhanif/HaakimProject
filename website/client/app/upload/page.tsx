@@ -5,9 +5,9 @@ import { useState, useRef } from "react";
 
 const exercises = [
   { id: "plank", name: "Plank" },
-  { id: "bicep-curl", name: "Barbell Bicep Curl" },
+  { id: "barbell_bicep_curl", name: "Barbell Bicep Curl" },
   { id: "squats", name: "Squats" },
-  { id: "bench-press", name: "Bench Press" },
+  { id: "bench_press", name: "Bench Press" },
   { id: "deadlifts", name: "Deadlifts" },
 ];
 
@@ -58,14 +58,37 @@ export default function UploadPage() {
     }
 
     setIsUploading(true);
-    // TODO: Implement actual upload to backend
-    console.log('Uploading:', { file: selectedFile, exercise: selectedExercise });
     
-    // Simulate upload delay
-    setTimeout(() => {
+    try {
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+      formData.append('exercise', selectedExercise);
+
+      const response = await fetch('http://localhost:8000/api/upload/upload', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        throw new Error(`Upload failed: ${response.statusText}`);
+      }
+
+      const result = await response.json();
+      
+          if (result.success) {
+            // Redirect to results page with data
+            const resultData = encodeURIComponent(JSON.stringify(result));
+            window.location.href = `/upload/results?result=${resultData}`;
+          } else {
+            throw new Error(result.error || 'Upload failed');
+          }
+    } catch (error) {
+      console.error('Upload error:', error);
+      const message = error instanceof Error ? error.message : String(error);
+      alert(`Upload failed: ${message}`);
+    } finally {
       setIsUploading(false);
-      alert('Upload successful! (This is a placeholder)');
-    }, 2000);
+    }
   };
 
   return (
@@ -186,24 +209,24 @@ export default function UploadPage() {
           </div>
 
           {/* Upload Button */}
-          <button
-            onClick={handleUpload}
-            disabled={!selectedFile || !selectedExercise || isUploading}
-            className={`w-full py-4 px-8 rounded-lg font-semibold text-lg transition-all ${
-              selectedFile && selectedExercise && !isUploading
-                ? 'bg-white text-black hover:bg-zinc-200'
-                : 'bg-zinc-900 border border-zinc-800 text-zinc-400 cursor-not-allowed'
-            }`}
-          >
-            {isUploading ? (
-              <div className="flex items-center justify-center gap-3">
-                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-black"></div>
-                Uploading...
-              </div>
-            ) : (
-              'Upload Video'
-            )}
-          </button>
+              <button
+                onClick={handleUpload}
+                disabled={!selectedFile || !selectedExercise || isUploading}
+                className={`w-full py-4 px-8 rounded-lg font-semibold text-lg transition-all ${
+                  selectedFile && selectedExercise && !isUploading
+                    ? 'bg-white text-black hover:bg-zinc-200'
+                    : 'bg-zinc-900 border border-zinc-800 text-zinc-400 cursor-not-allowed'
+                }`}
+              >
+                {isUploading ? (
+                  <div className="flex items-center justify-center gap-3">
+                    <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-black"></div>
+                    Processing Video...
+                  </div>
+                ) : (
+                  'Upload Video'
+                )}
+              </button>
         </div>
       </main>
     </div>
