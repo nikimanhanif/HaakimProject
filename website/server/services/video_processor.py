@@ -5,8 +5,9 @@ from typing import Dict, List, Optional, Tuple
 import config
 from services.pose_detector import PoseDetector
 from services.form_classifier import FormClassifier
-from utils.video_utils import get_video_info, create_video_writer, generate_unique_filename
+from utils.video_utils import get_video_info, create_video_writer, generate_unique_filename, ensure_video_finalized, finalize_mp4_video
 import os
+import time
 
 
 class VideoProcessor:
@@ -61,19 +62,18 @@ class VideoProcessor:
                                     fps: float, frame_skip: int) -> Dict[str, any]:
         """
         Process video with pose detection and form annotation.
+        Uses a two-pass approach: first pass collects keypoints for classification,
+        second pass writes frames with annotations.
         """
-        cap = cv2.VideoCapture(input_path)
-        if not cap.isOpened():
-            raise ValueError(f"Could not open video: {input_path}")
-        
-        # Create video writer
-        out = create_video_writer(str(output_path), width, height, fps)
-        if not out.isOpened():
-            raise ValueError(f"Could not create output video: {output_path}")
-        
         all_keypoints = []
         frame_num = 0
         annotated_frames = 0
+        
+        # First pass: collect keypoints for classification
+        print("First pass: Collecting keypoints for form classification...")
+        cap = cv2.VideoCapture(input_path)
+        if not cap.isOpened():
+            raise ValueError(f"Could not open video: {input_path}")
         
         try:
             while cap.isOpened():
@@ -92,82 +92,81 @@ class VideoProcessor:
                             kp['frame'] = frame_num
                             all_keypoints.append(kp)
                         annotated_frames += 1
-                    else:
-                        # Use original frame if no pose detected
-                        annotated_frame = frame
-                    
-                    # Write annotated frame
-                    out.write(annotated_frame)
                 
                 frame_num += 1
-            
-            # Classify form based on all keypoints
-            if all_keypoints:
-                analysis = self.form_classifier.classify_form(exercise, all_keypoints)
-            else:
-                analysis = {
-                    "form": "unknown",
-                    "confidence": 0.0,
-                    "error": "No keypoints detected in video"
-                }
-            
-            # Add final form annotation to video if we have analysis
-            if analysis and not analysis.get("error"):
-                self._add_final_annotation(str(output_path), analysis, width, height, fps)
-            
-            return {
-                "success": True,
-                "output_path": str(output_path),
-                "analysis": analysis,
-                "frames_processed": frame_num,
-                "frames_annotated": annotated_frames,
-                "total_keypoints": len(all_keypoints)
-            }
-            
         finally:
             cap.release()
-            out.release()
-    
-    def _add_final_annotation(self, video_path: str, analysis: Dict, width: int, height: int, fps: float):
-        """
-        Add final form classification overlay to video.
-        """
+        
+        # Classify form based on all keypoints
+        if all_keypoints:
+            analysis = self.form_classifier.classify_form(exercise, all_keypoints)
+        else:
+            analysis = {
+                "form": "unknown",
+                "confidence": 0.0,
+                "error": "No keypoints detected in video"
+            }
+        
+        # Second pass: Write frames with pose detection and final annotation
+        print("Second pass: Writing annotated video...")
+        cap = cv2.VideoCapture(input_path)
+        if not cap.isOpened():
+            raise ValueError(f"Could not open video for second pass: {input_path}")
+        
+        # Create video writer
+        out = create_video_writer(str(output_path), width, height, fps)
+        if not out.isOpened():
+            cap.release()
+            raise ValueError(f"Could not create output video: {output_path}")
+        
         try:
-            # Read the processed video
-            cap = cv2.VideoCapture(video_path)
-            if not cap.isOpened():
-                return
-            
-            # Create temporary output path
-            temp_path = video_path.replace('.mp4', '_temp.mp4')
-            out = create_video_writer(temp_path, width, height, fps)
-            
-            if not out.isOpened():
-                cap.release()
-                return
-            
-            # Process each frame to add final annotation
+            frame_idx = 0
             while cap.isOpened():
                 ret, frame = cap.read()
                 if not ret:
                     break
                 
-                # Add form classification overlay
-                annotated_frame = self._draw_form_overlay(frame, analysis)
-                out.write(annotated_frame)
-            
+                # Process frame based on skip rate
+                if frame_idx % frame_skip == 0:
+                    # Detect pose again for annotation
+                    annotated_frame, keypoints = self.pose_detector.detect_pose(frame)
+                    
+                    # Add final form annotation overlay if we have analysis
+                    if analysis and not analysis.get("error"):
+                        annotated_frame = self._draw_form_overlay(annotated_frame, analysis)
+                    
+                    out.write(annotated_frame)
+                else:
+                    # Write unprocessed frames to maintain frame rate
+                    out.write(frame)
+                
+                frame_idx += 1
+        finally:
             cap.release()
             out.release()
-            
-            # Replace original with annotated version
-            os.replace(temp_path, video_path)
-            
-        except Exception as e:
-            print(f"Error adding final annotation: {e}")
-            # Clean up temp file if it exists
-            temp_path = video_path.replace('.mp4', '_temp.mp4')
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
+        
+        # Ensure video file is properly finalized
+        time.sleep(0.5)  # Give OS time to flush
+        finalize_mp4_video(str(output_path))
+        
+        return {
+            "success": True,
+            "output_path": str(output_path),
+            "analysis": analysis,
+            "frames_processed": frame_num,
+            "frames_annotated": annotated_frames,
+            "total_keypoints": len(all_keypoints)
+        }
+    
+    def _add_final_annotation(self, video_path: str, analysis: Dict, width: int, height: int, fps: float):
+        """
+        Add final form classification overlay to video.
+        NOTE: This method is deprecated - annotations are now added during initial write.
+        Kept for backward compatibility but should not be called.
+        """
+        # This method is no longer used as annotations are added during initial write
+        # Keeping for backward compatibility
+        pass
     
     def _draw_form_overlay(self, frame: np.ndarray, analysis: Dict) -> np.ndarray:
         """

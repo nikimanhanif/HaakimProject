@@ -13,7 +13,9 @@ class FormClassifier:
     
     def __init__(self):
         self.models = {}
+        self.scalers = {}
         self._load_models()
+        self._load_scalers()
     
     def _load_models(self):
         """Load all XGBoost models for different exercises."""
@@ -28,6 +30,20 @@ class FormClassifier:
             except Exception as e:
                 print(f"Error loading {exercise} model: {e}")
                 self.models[exercise] = None
+    
+    def _load_scalers(self):
+        """Load all StandardScaler objects for different exercises."""
+        for exercise, scaler_path in config.EXERCISE_SCALERS.items():
+            try:
+                if scaler_path.exists():
+                    self.scalers[exercise] = joblib.load(scaler_path)
+                    print(f"Loaded {exercise} scaler from {scaler_path}")
+                else:
+                    print(f"Warning: Scaler file not found: {scaler_path}")
+                    self.scalers[exercise] = None
+            except Exception as e:
+                print(f"Error loading {exercise} scaler: {e}")
+                self.scalers[exercise] = None
     
     def classify_form(self, exercise: str, keypoints_data: List[Dict]) -> Optional[Dict[str, any]]:
         """
@@ -59,19 +75,49 @@ class FormClassifier:
             # Extract features from keypoints
             features = extract_features_from_keypoints(keypoints_data)
             if features is None:
+                print(f"ERROR: Feature extraction returned None for {exercise}")
                 return {
                     "form": "unknown",
                     "confidence": 0.0,
                     "message": "Failed to extract features from keypoints"
                 }
             
+            print(f"DEBUG: Extracted {len(features)} features for {exercise}")
+            
             # Prepare features for prediction
             features_array = np.array(features).reshape(1, -1)
+            print(f"DEBUG: Features array shape: {features_array.shape}")
+            
+            # Apply scaler transformation if available (REQUIRED for new models)
+            if exercise in self.scalers and self.scalers[exercise] is not None:
+                try:
+                    print(f"DEBUG: Applying scaler transformation for {exercise}")
+                    features_array = self.scalers[exercise].transform(features_array)
+                    print(f"DEBUG: Scaled features array shape: {features_array.shape}")
+                except Exception as e:
+                    print(f"ERROR: Scaler transformation failed for {exercise}: {e}")
+                    print(f"ERROR: Features array shape: {features_array.shape}")
+                    return {
+                        "error": f"Feature scaling failed: {str(e)}",
+                        "form": "unknown",
+                        "confidence": 0.0
+                    }
+            else:
+                # Scaler is required for all new exercises
+                print(f"Warning: No scaler available for {exercise}, returning unknown form")
+                return {
+                    "error": f"No scaler available for exercise: {exercise}",
+                    "form": "unknown",
+                    "confidence": 0.0,
+                    "message": "Scaler is required for form classification"
+                }
             
             # Get prediction and probability
             model = self.models[exercise]
+            print(f"DEBUG: Making prediction for {exercise}")
             prediction = model.predict(features_array)[0]
             probabilities = model.predict_proba(features_array)[0]
+            print(f"DEBUG: Prediction: {prediction}, Probabilities: {probabilities}")
             
             # Convert prediction to form string
             form = "good" if prediction == 0 else "bad"
@@ -162,7 +208,7 @@ class FormClassifier:
     
     def reload_model(self, exercise: str) -> bool:
         """
-        Reload a specific model from disk.
+        Reload a specific model and scaler from disk.
         
         Args:
             exercise: Exercise type
@@ -173,17 +219,35 @@ class FormClassifier:
         if exercise not in config.EXERCISE_MODELS:
             return False
         
+        success = True
+        
+        # Reload model
         model_path = config.EXERCISE_MODELS[exercise]
         try:
             if model_path.exists():
                 self.models[exercise] = joblib.load(model_path)
                 print(f"Reloaded {exercise} model from {model_path}")
-                return True
             else:
                 print(f"Model file not found: {model_path}")
                 self.models[exercise] = None
-                return False
+                success = False
         except Exception as e:
             print(f"Error reloading {exercise} model: {e}")
             self.models[exercise] = None
-            return False
+            success = False
+        
+        # Reload scaler if it exists
+        if exercise in config.EXERCISE_SCALERS:
+            scaler_path = config.EXERCISE_SCALERS[exercise]
+            try:
+                if scaler_path.exists():
+                    self.scalers[exercise] = joblib.load(scaler_path)
+                    print(f"Reloaded {exercise} scaler from {scaler_path}")
+                else:
+                    print(f"Scaler file not found: {scaler_path}")
+                    self.scalers[exercise] = None
+            except Exception as e:
+                print(f"Error reloading {exercise} scaler: {e}")
+                self.scalers[exercise] = None
+        
+        return success

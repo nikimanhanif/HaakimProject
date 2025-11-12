@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 
 interface AnalysisResult {
   form: string;
@@ -23,23 +23,37 @@ interface UploadResult {
 
 export default function UploadResultsPage() {
   const searchParams = useSearchParams();
-  const [result, setResult] = useState<UploadResult | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    // Get result data from URL parameters or localStorage
+  const [formattedTimestamp, setFormattedTimestamp] = useState<string>("");
+  
+  // Use useMemo to derive result from searchParams (avoids setState in effect)
+  const result = useMemo<UploadResult | null>(() => {
     const resultData = searchParams.get('result');
     if (resultData) {
       try {
-        const parsedResult = JSON.parse(decodeURIComponent(resultData));
-        setResult(parsedResult);
+        return JSON.parse(decodeURIComponent(resultData));
       } catch (error) {
         console.error('Error parsing result data:', error);
+        return null;
       }
     }
-    setIsLoading(false);
+    return null;
   }, [searchParams]);
 
+  // Format timestamp on client side only to avoid hydration mismatch
+  useEffect(() => {
+    if (result?.analysis?.timestamp) {
+      const date = new Date(result.analysis.timestamp);
+      // Use consistent format: YYYY-MM-DD, HH:MM:SS (24-hour format)
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      const hours = String(date.getHours()).padStart(2, '0');
+      const minutes = String(date.getMinutes()).padStart(2, '0');
+      const seconds = String(date.getSeconds()).padStart(2, '0');
+      setFormattedTimestamp(`${year}-${month}-${day}, ${hours}:${minutes}:${seconds}`);
+    }
+  }, [result]);
+  
   const getFormColor = (form: string) => {
     switch (form) {
       case 'good':
@@ -90,17 +104,6 @@ export default function UploadResultsPage() {
         return "Unable to analyze form. Please try again.";
     }
   };
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-black text-white flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white mx-auto mb-4"></div>
-          <p className="text-xl">Loading results...</p>
-        </div>
-      </div>
-    );
-  }
 
   if (!result) {
     return (
@@ -247,7 +250,7 @@ export default function UploadResultsPage() {
                 <div>
                   <span className="text-zinc-400">Timestamp:</span>
                   <div className="text-white">
-                    {new Date(result.analysis.timestamp).toLocaleString()}
+                    {formattedTimestamp || "Loading..."}
                   </div>
                 </div>
                 <div>

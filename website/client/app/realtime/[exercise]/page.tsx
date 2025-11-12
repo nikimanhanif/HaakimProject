@@ -31,6 +31,7 @@ export default function ExerciseCameraPage() {
   const streamRef = useRef<MediaStream | null>(null);
   const isAnalyzingRef = useRef<boolean>(false);
   const lastFrameTimeRef = useRef<number>(0);
+  const lastPoseUpdateRef = useRef<number>(0);
   
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -50,18 +51,22 @@ export default function ExerciseCameraPage() {
       const img = new Image();
       img.onload = () => {
         const canvas = canvasRef.current;
-        if (canvas) {
+        const video = videoRef.current;
+        if (canvas && video) {
           const ctx = canvas.getContext('2d');
           if (ctx) {
-            // Only update canvas size if it's different to avoid flickering
-            if (canvas.width !== img.width || canvas.height !== img.height) {
-              canvas.width = img.width;
-              canvas.height = img.height;
-            }
+            // Match video dimensions exactly (not image dimensions)
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
             // Smooth drawing
             ctx.imageSmoothingEnabled = true;
             ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(img, 0, 0);
+            // Draw image scaled to match video size
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            
+            // Track last update time for pose persistence
+            lastPoseUpdateRef.current = Date.now();
           }
         }
       };
@@ -90,8 +95,9 @@ export default function ExerciseCameraPage() {
 
         const stream = await navigator.mediaDevices.getUserMedia({ 
           video: { 
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+            frameRate: { ideal: 30 }
           } 
         });
         
@@ -139,33 +145,72 @@ export default function ExerciseCameraPage() {
 
   // (moved below after connectWebSocket is defined)
 
-  // Start capturing frames (stable reference)
+  // Start capturing frames (stable reference - no dependencies to prevent re-creation)
   const startFrameCapture = useCallback(() => {
+    let animationFrameId: number | null = null;
+    let isCapturing = true;
+    
     const captureFrame = () => {
-      if (videoRef.current && canvasRef.current && wsRef.current &&
-          wsRef.current.readyState === WebSocket.OPEN && isAnalyzingRef.current) {
-        const canvas = canvasRef.current;
+      // Check if should continue capturing
+      if (!isCapturing || !isAnalyzingRef.current || !wsRef.current || 
+          wsRef.current.readyState !== WebSocket.OPEN) {
+        if (animationFrameId) {
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = null;
+        }
+        return;
+      }
+      
+      const canvas = canvasRef.current;
+      const video = videoRef.current;
+      
+      if (canvas && video && wsRef.current) {
         const ctx = canvas.getContext('2d');
-        const video = videoRef.current;
-
-        if (ctx && video) {
+        if (ctx) {
           const now = Date.now();
-          if (now - lastFrameTimeRef.current >= 500) {
+          const TARGET_FPS = 15;
+          const FRAME_INTERVAL = 1000 / TARGET_FPS; // ~66ms
+          
+          if (now - lastFrameTimeRef.current >= FRAME_INTERVAL) {
             canvas.width = video.videoWidth;
             canvas.height = video.videoHeight;
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const base64 = canvas.toDataURL('image/jpeg', 0.6).split(',')[1];
-            wsRef.current.send(JSON.stringify({ frame: base64 }));
-            lastFrameTimeRef.current = now;
+            
+            const base64 = canvas.toDataURL('image/jpeg', 0.75).split(',')[1];
+            
+            // Add error handling for WebSocket send
+            try {
+              wsRef.current.send(JSON.stringify({ frame: base64 }));
+              lastFrameTimeRef.current = now;
+            } catch (error) {
+              console.error("Failed to send frame:", error);
+              // Stop capturing if connection is closed
+              if (wsRef.current?.readyState !== WebSocket.OPEN) {
+                isCapturing = false;
+                if (animationFrameId) {
+                  cancelAnimationFrame(animationFrameId);
+                }
+                return;
+              }
+            }
           }
         }
-
-        setTimeout(captureFrame, 250);
+      }
+      
+      animationFrameId = requestAnimationFrame(captureFrame);
+    };
+    
+    animationFrameId = requestAnimationFrame(captureFrame);
+    
+    // Return cleanup function
+    return () => {
+      isCapturing = false;
+      if (animationFrameId) {
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = null;
       }
     };
-
-    captureFrame();
-  }, []);
+  }, []); // Empty dependencies - function is stable
 
   const connectWebSocket = useCallback(() => {
     try {
@@ -174,7 +219,18 @@ export default function ExerciseCameraPage() {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
+      // Add connection timeout
+      const connectionTimeout = setTimeout(() => {
+        if (ws.readyState !== WebSocket.OPEN) {
+          console.error("WebSocket connection timeout");
+          ws.close();
+          setError("Connection timeout. Please check if the server is running on http://localhost:8000");
+          setIsConnected(false);
+        }
+      }, 5000); // 5 second timeout
+
       ws.onopen = () => {
+        clearTimeout(connectionTimeout);
         console.log("WebSocket connected successfully");
         setIsConnected(true);
         setStatusMessage("Connected. Click 'Start Analysis' to begin.");
@@ -198,10 +254,7 @@ export default function ExerciseCameraPage() {
             console.log("Server confirmed analysis started");
             setIsAnalyzing(true);
             isAnalyzingRef.current = true;
-            // Start frame capture now that server confirmed analysis started
-            setTimeout(() => {
-              startFrameCapture();
-            }, 100);
+            // Frame capture will be started via useEffect
           } else if (data.message.includes("Analysis stopped")) {
             console.log("Server confirmed analysis stopped");
             setIsAnalyzing(false);
@@ -235,15 +288,16 @@ export default function ExerciseCameraPage() {
       };
 
       ws.onerror = (error) => {
+        clearTimeout(connectionTimeout);
         console.error("WebSocket error:", error);
-        setError("Connection error. Please check if the server is running.");
+        setError("Cannot connect to server. Make sure the backend is running on http://localhost:8000");
         setIsConnected(false);
       };
     } catch (error) {
       console.error("Error connecting to WebSocket:", error);
       setError("Failed to connect to analysis server.");
     }
-  }, [exerciseId, startFrameCapture]);
+  }, [exerciseId]); // Only depend on exerciseId - startFrameCapture is stable and intentionally excluded
 
   // Open WebSocket when permission granted
   useEffect(() => {
@@ -256,7 +310,43 @@ export default function ExerciseCameraPage() {
         wsRef.current.close();
       }
     };
-  }, [hasPermission, exerciseId, connectWebSocket]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasPermission, exerciseId]); // Removed connectWebSocket from dependencies to prevent infinite re-renders
+
+  // Start frame capture when analyzing and connected
+  useEffect(() => {
+    if (isAnalyzing && isConnected) {
+      const cleanup = startFrameCapture();
+      return cleanup; // Cleanup on unmount or when dependencies change
+    }
+  }, [isAnalyzing, isConnected, startFrameCapture]);
+
+  // Fade pose after 2 seconds of no updates
+  useEffect(() => {
+    if (!isAnalyzing) {
+      // Clear canvas when not analyzing
+      if (canvasRef.current) {
+        const ctx = canvasRef.current.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+        }
+      }
+      return;
+    }
+    
+    const checkPoseTimeout = setInterval(() => {
+      const timeSinceLastPose = Date.now() - lastPoseUpdateRef.current;
+      // Fade pose after 2 seconds of no updates
+      if (timeSinceLastPose > 2000 && canvasRef.current) {
+        const ctx = canvasRef.current.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+        }
+      }
+    }, 500); // Check every 500ms
+    
+    return () => clearInterval(checkPoseTimeout);
+  }, [isAnalyzing]);
 
   const startAnalysis = () => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -359,17 +449,19 @@ export default function ExerciseCameraPage() {
         {/* Camera Feed */}
         <div className="relative max-w-4xl mx-auto">
           <div className="relative aspect-video bg-black rounded-lg overflow-hidden border border-zinc-800">
+            {/* Video always visible */}
             <video
               ref={videoRef}
               autoPlay
               playsInline
               muted
               className="w-full h-full object-cover"
-              style={{ display: isAnalyzing ? 'none' : 'block' }}
             />
+            {/* Canvas overlay for annotations (always on top) */}
             <canvas
               ref={canvasRef}
-              className={`w-full h-full object-cover ${isAnalyzing ? 'block' : 'hidden'}`}
+              className="absolute inset-0 w-full h-full pointer-events-none"
+              style={{ display: isAnalyzing ? 'block' : 'none' }}
             />
             
                 {/* Status Message */}

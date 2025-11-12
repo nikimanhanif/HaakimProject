@@ -22,7 +22,7 @@ class PoseDetector:
             config.YOLO_MODELS_DIR.mkdir(parents=True, exist_ok=True)
             
             # Load YOLO model (will auto-download if not present)
-            self.model = YOLO("yolov8n-pose.pt")
+            self.model = YOLO("yolo11n-pose.pt")
             print("YOLO pose model loaded successfully")
             
         except Exception as e:

@@ -39,11 +39,16 @@ async def upload_video(
     Returns:
         VideoUploadResponse with analysis results and download URL
     """
+    print(f"=== UPLOAD REQUEST RECEIVED ===")
+    print(f"File: {file.filename}, Size: {file.size} bytes, Exercise: {exercise}")
+    
     if not video_processor:
+        print("ERROR: Video processor not initialized")
         raise HTTPException(status_code=500, detail="Video processor not initialized")
     
     # Validate file size
     if file.size and file.size > config.MAX_UPLOAD_SIZE:
+        print(f"ERROR: File too large: {file.size} bytes > {config.MAX_UPLOAD_SIZE} bytes")
         raise HTTPException(
             status_code=413, 
             detail=f"File too large. Maximum size: {config.MAX_UPLOAD_SIZE // (1024*1024)}MB"
@@ -51,6 +56,7 @@ async def upload_video(
     
     # Validate exercise type
     if exercise not in config.EXERCISE_MODELS:
+        print(f"ERROR: Invalid exercise type: {exercise}")
         raise HTTPException(
             status_code=400,
             detail=f"Invalid exercise type. Available: {list(config.EXERCISE_MODELS.keys())}"
@@ -66,20 +72,38 @@ async def upload_video(
     upload_filename = f"{video_id}_{file.filename}"
     upload_path = config.UPLOADS_DIR / upload_filename
     
+    print(f"Starting file upload to: {upload_path}")
+    
     try:
-        # Write uploaded file
+        # Write uploaded file in chunks to handle large files
+        print(f"Reading file content...")
         with open(upload_path, "wb") as buffer:
-            content = await file.read()
-            buffer.write(content)
+            # Read file in chunks to avoid memory issues
+            chunk_size = 1024 * 1024  # 1MB chunks
+            total_read = 0
+            while True:
+                chunk = await file.read(chunk_size)
+                if not chunk:
+                    break
+                buffer.write(chunk)
+                total_read += len(chunk)
+                print(f"Uploaded {total_read} / {file.size} bytes ({100 * total_read / file.size if file.size else 0:.1f}%)")
+        
+        print(f"File upload complete: {total_read} bytes written to {upload_path}")
         
         # Process video
+        print(f"Starting video processing for exercise: {exercise}")
         start_time = time.time()
         try:
             result = await asyncio.get_event_loop().run_in_executor(
                 None, video_processor.process_video, str(upload_path), exercise
             )
             processing_time = time.time() - start_time
+            print(f"Video processing complete in {processing_time:.2f} seconds")
         except Exception as e:
+            print(f"ERROR: Video processing failed: {e}")
+            import traceback
+            traceback.print_exc()
             # Clean up uploaded file on error
             if upload_path.exists():
                 upload_path.unlink()
@@ -132,7 +156,13 @@ async def upload_video(
                 error=result.get("error", "Video processing failed")
             )
             
+    except HTTPException:
+        # Re-raise HTTP exceptions (already handled)
+        raise
     except Exception as e:
+        print(f"ERROR: Upload failed with exception: {e}")
+        import traceback
+        traceback.print_exc()
         # Clean up uploaded file on error
         if upload_path.exists():
             os.remove(upload_path)
