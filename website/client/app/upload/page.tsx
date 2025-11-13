@@ -5,9 +5,9 @@ import { useState, useRef } from "react";
 
 const exercises = [
   { id: "plank", name: "Plank" },
-  { id: "bicep-curl", name: "Barbell Bicep Curl" },
+  { id: "barbell_bicep_curl", name: "Barbell Bicep Curl" },
   { id: "squats", name: "Squats" },
-  { id: "bench-press", name: "Bench Press" },
+  { id: "bench_press", name: "Bench Press" },
   { id: "deadlifts", name: "Deadlifts" },
 ];
 
@@ -58,14 +58,107 @@ export default function UploadPage() {
     }
 
     setIsUploading(true);
-    // TODO: Implement actual upload to backend
-    console.log('Uploading:', { file: selectedFile, exercise: selectedExercise });
     
-    // Simulate upload delay
-    setTimeout(() => {
+    try {
+      console.log('Starting upload process...');
+      console.log('File:', selectedFile?.name, 'Size:', selectedFile?.size, 'Type:', selectedFile?.type);
+      console.log('Exercise:', selectedExercise);
+      
+      // Check server health before upload
+      console.log('Checking server health...');
+      try {
+        const healthController = new AbortController();
+        const healthTimeout = setTimeout(() => healthController.abort(), 5000);
+        const healthCheck = await fetch('http://localhost:8000/health', {
+          method: 'GET',
+          signal: healthController.signal,
+        });
+        clearTimeout(healthTimeout);
+        console.log('Health check response:', healthCheck.status, healthCheck.statusText);
+        if (!healthCheck.ok) {
+          throw new Error('Server is not available. Please make sure the backend is running.');
+        }
+        const healthData = await healthCheck.json();
+        console.log('Server health:', healthData);
+      } catch (error) {
+        console.error('Health check failed:', error);
+        throw new Error('Cannot connect to server. Please make sure the backend is running on http://localhost:8000');
+      }
+
+      const formData = new FormData();
+      formData.append('file', selectedFile!);
+      formData.append('exercise', selectedExercise);
+
+      console.log('FormData created, starting upload request...');
+      console.log('File size:', selectedFile!.size, 'bytes');
+
+      // Add timeout using AbortController
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => {
+        console.error('Upload timeout triggered after 5 minutes');
+        controller.abort();
+      }, 300000); // 5 minute timeout
+
+      const uploadStartTime = Date.now();
+      console.log('Sending POST request to http://localhost:8000/api/upload/upload');
+
+      const response = await fetch('http://localhost:8000/api/upload/upload', {
+        method: 'POST',
+        body: formData,
+        signal: controller.signal,
+      });
+
+      const uploadTime = Date.now() - uploadStartTime;
+      console.log(`Upload request completed in ${uploadTime}ms, status:`, response.status);
+
+      clearTimeout(timeoutId);
+
+      console.log('Response status:', response.status, response.statusText);
+      console.log('Response headers:', Object.fromEntries(response.headers.entries()));
+
+      if (!response.ok) {
+        // Try to parse error response
+        let errorMessage = `Upload failed: ${response.statusText}`;
+        try {
+          const errorData = await response.json();
+          console.error('Error response:', errorData);
+          errorMessage = errorData.detail || errorMessage;
+        } catch (parseError) {
+          console.error('Failed to parse error response:', parseError);
+          // If JSON parsing fails, try to get text
+          try {
+            const errorText = await response.text();
+            console.error('Error response text:', errorText);
+            errorMessage = errorText || errorMessage;
+          } catch {
+            // If text parsing also fails, use status text
+          }
+        }
+        throw new Error(errorMessage);
+      }
+
+      console.log('Parsing response JSON...');
+      const result = await response.json();
+      console.log('Upload result:', result);
+      
+      if (result.success) {
+        // Redirect to results page with data
+        const resultData = encodeURIComponent(JSON.stringify(result));
+        window.location.href = `/upload/results?result=${resultData}`;
+      } else {
+        throw new Error(result.error || 'Upload failed');
+      }
+    } catch (error) {
+      console.error('Upload error:', error);
+      if (error instanceof Error && error.name === 'AbortError') {
+        alert('Upload timeout. The video may be too large or the server is taking too long to process. Please try a smaller video.');
+      } else {
+        const message = error instanceof Error ? error.message : String(error);
+        alert(`Upload failed: ${message}`);
+      }
+    } finally {
       setIsUploading(false);
-      alert('Upload successful! (This is a placeholder)');
-    }, 2000);
+    }
   };
 
   return (
@@ -186,24 +279,24 @@ export default function UploadPage() {
           </div>
 
           {/* Upload Button */}
-          <button
-            onClick={handleUpload}
-            disabled={!selectedFile || !selectedExercise || isUploading}
-            className={`w-full py-4 px-8 rounded-lg font-semibold text-lg transition-all ${
-              selectedFile && selectedExercise && !isUploading
-                ? 'bg-white text-black hover:bg-zinc-200'
-                : 'bg-zinc-900 border border-zinc-800 text-zinc-400 cursor-not-allowed'
-            }`}
-          >
-            {isUploading ? (
-              <div className="flex items-center justify-center gap-3">
-                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-black"></div>
-                Uploading...
-              </div>
-            ) : (
-              'Upload Video'
-            )}
-          </button>
+              <button
+                onClick={handleUpload}
+                disabled={!selectedFile || !selectedExercise || isUploading}
+                className={`w-full py-4 px-8 rounded-lg font-semibold text-lg transition-all ${
+                  selectedFile && selectedExercise && !isUploading
+                    ? 'bg-white text-black hover:bg-zinc-200'
+                    : 'bg-zinc-900 border border-zinc-800 text-zinc-400 cursor-not-allowed'
+                }`}
+              >
+                {isUploading ? (
+                  <div className="flex items-center justify-center gap-3">
+                    <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-black"></div>
+                    Processing Video...
+                  </div>
+                ) : (
+                  'Upload Video'
+                )}
+              </button>
         </div>
       </main>
     </div>
