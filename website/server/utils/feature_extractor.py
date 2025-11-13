@@ -37,47 +37,6 @@ def extract_features_from_keypoints(keypoints_data: List[Dict[str, Any]]) -> Opt
     """
     Extract 160 features from keypoints data matching the enhanced training notebook logic.
     
-    Features breakdown:
-    - Mean positions: 68 features (mean of x,y for each keypoint)
-    - Std positions: 68 features (std of x,y for each keypoint)
-    - Min positions: 68 features (min of x,y for each keypoint)
-    - Max positions: 68 features (max of x,y for each keypoint)
-    - Distance features: 20 features (10 pairs × 2 stats)
-    - Angle features: 4 features (2 elbows × 2 stats)
-    Total: 68 + 68 + 68 + 68 = 272... wait, that's not right.
-    
-    Actually from notebook: mean (68) + std (68) + min (68) + max (68) = 272, but expected_length is 160.
-    Let me check the notebook again - it says 68 + 68 + 20 + 4 = 160.
-    So it's: mean (68) + std (68) + distances (20) + angles (4) = 160.
-    But the notebook code shows min and max too. Let me re-read...
-    
-    Looking at the notebook output: "Successfully loaded 89 videos with 160 features each"
-    And the code shows: expected_length = 68 + 68 + 20 + 4 = 160
-    
-    So the actual breakdown is:
-    - Mean: 68 features
-    - Std: 68 features  
-    - Min: (not included in 160, but code shows it)
-    - Max: (not included in 160, but code shows it)
-    - Distances: 20 features
-    - Angles: 4 features
-    
-    Wait, the notebook code shows min and max being added, but the expected_length calculation doesn't include them.
-    This is a bug in the notebook or I'm misreading. Let me check the actual feature count...
-    
-    Actually, looking more carefully: the grouped DataFrame has columns like ('x', 0), ('y', 0), ('x', 1), ('y', 1), etc.
-    For 17 keypoints (0-16), that's 17 * 2 = 34 columns.
-    grouped.mean() would give 34 values, not 68.
-    
-    But the notebook comment says "68 features" for mean/std/min/max. So maybe it's counting differently?
-    Or maybe there are 34 keypoints? Let me assume the notebook is correct and grouped.mean() gives 68 features.
-    
-    Actually, I think I understand: the grouped DataFrame has MultiIndex columns like [('x', 0), ('y', 0), ('x', 1), ('y', 1), ...]
-    When you do .mean().tolist(), it flattens all columns. If there are 34 keypoints (0-33), that's 34*2 = 68 columns.
-    So there must be 34 keypoints in YOLO pose model.
-    
-    I'll implement exactly as the notebook shows, with the expected_length check.
-    
     Args:
         keypoints_data: List of dictionaries with keys: 'frame', 'keypoint_id', 'x', 'y', 'confidence'
         
